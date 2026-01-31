@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Quic;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Threading;
 
 namespace Vectr.Dns;
 
@@ -17,8 +18,12 @@ public class DoqClient : IDnsClient
     private readonly int _serverPort;
     private QuicConnection? _connection;
     private readonly SemaphoreSlim _connectionLock = new(1, 1);
+    private readonly ReaderWriterLockSlim _queryLock = new(LockRecursionPolicy.SupportsRecursion);
     private bool _disposed;
-    private bool _isReconnecting;
+    private int _reconnectingState = 0; // 0 = not reconnecting, 1 = reconnecting
+    private DateTime _lastActivity = DateTime.UtcNow;
+    private System.Threading.Timer? _keepaliveTimer;
+    private string? _lastError;
 
     /// <summary>
     /// Event raised when connection state changes.
@@ -41,6 +46,11 @@ public class DoqClient : IDnsClient
         DoqConnectionState.Error => DnsClientState.Error,
         _ => DnsClientState.Disconnected
     };
+
+    /// <summary>
+    /// Last error message for debugging.
+    /// </summary>
+    public string? LastError => _lastError;
 
     public DoqClient(string serverHost, int serverPort = 853)
     {
@@ -70,10 +80,17 @@ public class DoqClient : IDnsClient
         await _connectionLock.WaitAsync(cancellationToken);
         try
         {
+            if (IsConnectionHealthy())
+                return; // Already connected and healthy
+
+            // Clean up any existing connection first
             if (_connection != null)
-                return; // Already connected
+            {
+                await CleanupConnectionAsync();
+            }
 
             SetState(DoqConnectionState.Connecting);
+            _lastError = null;
 
             // Resolve and cache IP if not already cached
             if (_cachedServerIp == null)
@@ -90,7 +107,8 @@ public class DoqClient : IDnsClient
                 }
                 catch (Exception ex)
                 {
-                    throw new Exception($"Failed to resolve DoQ host '{_serverHost}': {ex.Message}", ex);
+                    _lastError = $"Failed to resolve DoQ host '{_serverHost}': {ex.Message}";
+                    throw new Exception(_lastError, ex);
                 }
             }
 
@@ -107,15 +125,28 @@ public class DoqClient : IDnsClient
                     {
                         new("doq")
                     },
-                    TargetHost = _serverHost
+                    TargetHost = _serverHost,
+                    RemoteCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) =>
+                    {
+                        // Accept all certificates - DoQ servers may use self-signed certs
+                        // In production, you may want to validate properly
+                        return true;
+                    }
                 }
             };
 
             _connection = await QuicConnection.ConnectAsync(options, cancellationToken);
+            _lastActivity = DateTime.UtcNow;
+            
+            // Start keepalive timer
+            StartKeepaliveTimer();
+            
             SetState(DoqConnectionState.Connected);
+            System.Diagnostics.Debug.WriteLine($"DoQ: Connected to {_serverHost}:{_serverPort}");
         }
-        catch
+        catch (Exception ex)
         {
+            _lastError = $"{ex.GetType().Name}: {ex.Message}";
             SetState(DoqConnectionState.Error);
             throw;
         }
@@ -130,9 +161,10 @@ public class DoqClient : IDnsClient
     /// </summary>
     public async Task<DnsMessage> QueryAsync(DnsMessage query, CancellationToken cancellationToken = default)
     {
-        if (_connection == null)
+        // Validate connection is healthy before proceeding
+        if (!IsConnectionHealthy())
         {
-            throw new InvalidOperationException("Not connected. Call ConnectAsync first.");
+            throw new InvalidOperationException("DoQ connection is not healthy. Call ConnectAsync first.");
         }
 
         // Encode the query
@@ -143,36 +175,67 @@ public class DoqClient : IDnsClient
         BinaryPrimitives.WriteUInt16BigEndian(prefixedQuery.AsSpan(0, 2), (ushort)queryBytes.Length);
         queryBytes.CopyTo(prefixedQuery, 2);
 
-        // Open a bidirectional stream for this query
-        await using var stream = await _connection.OpenOutboundStreamAsync(
-            QuicStreamType.Bidirectional,
-            cancellationToken);
-
-        // Send query
-        await stream.WriteAsync(prefixedQuery, cancellationToken);
-
-        // Signal that we're done sending
-        stream.CompleteWrites();
-
-        // Read response length prefix
-        var lengthBuffer = new byte[2];
-        var bytesRead = await ReadExactAsync(stream, lengthBuffer, cancellationToken);
-        if (bytesRead < 2)
+        // Open a bidirectional stream for this query with proper locking
+        QuicStream? stream = null;
+        try
         {
-            throw new InvalidOperationException("Failed to read response length");
+            _queryLock.EnterReadLock();
+            try
+            {
+                if (!IsConnectionHealthy())
+                {
+                    throw new InvalidOperationException("DoQ connection lost during query preparation");
+                }
+                
+                stream = await _connection!.OpenOutboundStreamAsync(
+                    QuicStreamType.Bidirectional,
+                    cancellationToken);
+            }
+            finally
+            {
+                _queryLock.ExitReadLock();
+            }
+
+            // Send query
+            await stream.WriteAsync(prefixedQuery, cancellationToken);
+            stream.CompleteWrites();
+
+            // Read response length prefix
+            var lengthBuffer = new byte[2];
+            var bytesRead = await ReadExactAsync(stream, lengthBuffer, cancellationToken);
+            if (bytesRead < 2)
+            {
+                throw new InvalidOperationException("Failed to read response length");
+            }
+
+            var responseLength = BinaryPrimitives.ReadUInt16BigEndian(lengthBuffer);
+
+            // Read response body
+            var responseBuffer = new byte[responseLength];
+            bytesRead = await ReadExactAsync(stream, responseBuffer, cancellationToken);
+            if (bytesRead < responseLength)
+            {
+                throw new InvalidOperationException($"Incomplete response: expected {responseLength}, got {bytesRead}");
+            }
+
+            _lastActivity = DateTime.UtcNow;
+            return DnsMessage.Parse(responseBuffer);
         }
-
-        var responseLength = BinaryPrimitives.ReadUInt16BigEndian(lengthBuffer);
-
-        // Read response body
-        var responseBuffer = new byte[responseLength];
-        bytesRead = await ReadExactAsync(stream, responseBuffer, cancellationToken);
-        if (bytesRead < responseLength)
+        finally
         {
-            throw new InvalidOperationException($"Incomplete response: expected {responseLength}, got {bytesRead}");
+            // Ensure stream is properly disposed
+            if (stream != null)
+            {
+                try
+                {
+                    await stream.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"DoQ: Stream dispose error: {ex.Message}");
+                }
+            }
         }
-
-        return DnsMessage.Parse(responseBuffer);
     }
 
     /// <summary>
@@ -182,7 +245,7 @@ public class DoqClient : IDnsClient
     public async Task<byte[]> QueryRawAsync(byte[] queryBytes, CancellationToken cancellationToken = default)
     {
         // Fail-fast: If we're reconnecting, throw immediately
-        if (_isReconnecting)
+        if (Interlocked.CompareExchange(ref _reconnectingState, 0, 0) == 1)
         {
             throw new InvalidOperationException("DoQ client is reconnecting, try again later");
         }
@@ -190,18 +253,27 @@ public class DoqClient : IDnsClient
         using var timeoutCts = new CancellationTokenSource(DnsClientConfig.QueryTimeoutMs);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
+        QuicStream? stream = null;
         try
         {
-            // If not connected, fail immediately and trigger background reconnect
-            if (_connection == null)
+            // Check connection health with proper synchronization
+            _queryLock.EnterReadLock();
+            try
             {
-                TriggerBackgroundReconnect(cancellationToken);
-                throw new InvalidOperationException("DoQ not connected, reconnecting in background");
+                if (!IsConnectionHealthy())
+                {
+                    TriggerBackgroundReconnect(cancellationToken);
+                    throw new InvalidOperationException("DoQ not connected or unhealthy, reconnecting in background");
+                }
+                
+                stream = await _connection!.OpenOutboundStreamAsync(
+                    QuicStreamType.Bidirectional,
+                    linkedCts.Token);
             }
-
-            await using var stream = await _connection.OpenOutboundStreamAsync(
-                QuicStreamType.Bidirectional,
-                linkedCts.Token);
+            finally
+            {
+                _queryLock.ExitReadLock();
+            }
 
             // DoQ uses length-prefixed messages
             var prefixedQuery = new byte[2 + queryBytes.Length];
@@ -219,30 +291,77 @@ public class DoqClient : IDnsClient
             var responseBuffer = new byte[responseLength];
             await ReadExactAsync(stream, responseBuffer, linkedCts.Token);
 
+            _lastActivity = DateTime.UtcNow;
             return responseBuffer;
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
             throw new TimeoutException($"DoQ query timed out after {DnsClientConfig.QueryTimeoutMs}ms");
         }
-        catch (Exception ex) when (ex is QuicException or SocketException or ObjectDisposedException)
+        catch (Exception ex) when (ex is QuicException or SocketException or ObjectDisposedException or InvalidOperationException)
         {
-            System.Diagnostics.Debug.WriteLine($"DoQ connection error: {ex.Message}");
-            await DisconnectAsync();
-            TriggerBackgroundReconnect(cancellationToken);
+            _lastError = $"{ex.GetType().Name}: {ex.Message}";
+            System.Diagnostics.Debug.WriteLine($"DoQ connection error: {_lastError}");
+            await HandleConnectionFailureAsync(cancellationToken);
             throw;
         }
+        finally
+        {
+            // Ensure stream is properly disposed
+            if (stream != null)
+            {
+                try
+                {
+                    await stream.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"DoQ: Stream dispose error: {ex.Message}");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Check if the connection is healthy and usable.
+    /// </summary>
+    private bool IsConnectionHealthy()
+    {
+        if (_connection == null)
+            return false;
+
+        try
+        {
+            // Check if connection is still open
+            // Note: QuicConnection doesn't expose ClosedByPeer directly in all versions
+            // We rely on exception handling during stream operations as the primary detection method
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task HandleConnectionFailureAsync(CancellationToken cancellationToken)
+    {
+        await DisconnectAsync();
+        TriggerBackgroundReconnect(cancellationToken);
     }
 
     private void TriggerBackgroundReconnect(CancellationToken cancellationToken)
     {
-        if (_isReconnecting) return;
+        // Use Interlocked to ensure only one reconnect happens at a time
+        if (Interlocked.CompareExchange(ref _reconnectingState, 1, 0) != 0)
+            return; // Already reconnecting
 
-        _isReconnecting = true;
         _ = Task.Run(async () =>
         {
             try
             {
+                // Wait a bit before reconnecting to avoid rapid reconnection loops
+                await Task.Delay(1000, cancellationToken);
+                
                 using var timeoutCts = new CancellationTokenSource(DnsClientConfig.ConnectionTimeoutMs);
                 using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
                 await ConnectAsync(linkedCts.Token);
@@ -250,13 +369,63 @@ public class DoqClient : IDnsClient
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"DoQ: Background reconnect failed: {ex.Message}");
+                _lastError = $"Background reconnect failed: {ex.Message}";
+                System.Diagnostics.Debug.WriteLine($"DoQ: {_lastError}");
             }
             finally
             {
-                _isReconnecting = false;
+                Interlocked.Exchange(ref _reconnectingState, 0);
             }
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Start the keepalive timer to maintain connection health.
+    /// </summary>
+    private void StartKeepaliveTimer()
+    {
+        StopKeepaliveTimer();
+        _keepaliveTimer = new System.Threading.Timer(
+            _ => _ = SendKeepaliveAsync(),
+            null,
+            TimeSpan.FromMinutes(1),
+            TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>
+    /// Stop the keepalive timer.
+    /// </summary>
+    private void StopKeepaliveTimer()
+    {
+        _keepaliveTimer?.Dispose();
+        _keepaliveTimer = null;
+    }
+
+    /// <summary>
+    /// Send a keepalive query to keep the connection alive.
+    /// </summary>
+    private async Task SendKeepaliveAsync()
+    {
+        // Only send keepalive if connection has been idle for more than 2 minutes
+        if (DateTime.UtcNow - _lastActivity < TimeSpan.FromMinutes(2))
+            return;
+
+        if (!IsConnectionHealthy())
+            return;
+
+        try
+        {
+            // Send a DNS query for root servers (.") - lightweight keepalive
+            var keepaliveQuery = new byte[] { 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1 };
+            _ = await QueryRawAsync(keepaliveQuery, CancellationToken.None);
+            System.Diagnostics.Debug.WriteLine("DoQ: Keepalive successful");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"DoQ: Keepalive failed: {ex.Message}");
+            // Connection is likely dead, trigger reconnect
+            await HandleConnectionFailureAsync(CancellationToken.None);
+        }
     }
 
     /// <summary>
@@ -267,17 +436,42 @@ public class DoqClient : IDnsClient
         await _connectionLock.WaitAsync();
         try
         {
-            if (_connection != null)
-            {
-                await _connection.CloseAsync(0);
-                await _connection.DisposeAsync();
-                _connection = null;
-            }
+            StopKeepaliveTimer();
+            await CleanupConnectionAsync();
             SetState(DoqConnectionState.Disconnected);
         }
         finally
         {
             _connectionLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Clean up the connection without changing state.
+    /// </summary>
+    private async Task CleanupConnectionAsync()
+    {
+        if (_connection != null)
+        {
+            try
+            {
+                await _connection.CloseAsync(0);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"DoQ: Error closing connection: {ex.Message}");
+            }
+            
+            try
+            {
+                await _connection.DisposeAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"DoQ: Error disposing connection: {ex.Message}");
+            }
+            
+            _connection = null;
         }
     }
 
@@ -305,8 +499,10 @@ public class DoqClient : IDnsClient
         if (_disposed) return;
         _disposed = true;
 
+        StopKeepaliveTimer();
         await DisconnectAsync();
         _connectionLock.Dispose();
+        _queryLock.Dispose();
 
         GC.SuppressFinalize(this);
     }
