@@ -1,0 +1,141 @@
+<UserControl x:Class="Vectr.Views.LogsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:services="clr-namespace:Vectr.Services"
+             mc:Ignorable="d"
+             d:DesignHeight="400" d:DesignWidth="450">
+    
+    <UserControl.Resources>
+        <!-- Log Level Colors -->
+        <SolidColorBrush x:Key="LogDebug" Color="#81C784"/>
+        <SolidColorBrush x:Key="LogInfo" Color="#64B5F6"/>
+        <SolidColorBrush x:Key="LogWarning" Color="#FFD54F"/>
+        <SolidColorBrush x:Key="LogError" Color="#E57373"/>
+        <SolidColorBrush x:Key="LogConnection" Color="#4FC3F7"/>
+        <SolidColorBrush x:Key="LogQuery" Color="#AED581"/>
+    </UserControl.Resources>
+    
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        
+        <!-- Header with Clear Button -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            
+            <TextBlock Text="Connection Logs" 
+                       FontWeight="SemiBold" 
+                       Foreground="{StaticResource TextPrimary}" 
+                       FontSize="14"
+                       VerticalAlignment="Center"/>
+            
+            <TextBlock Grid.Column="1" 
+                       VerticalAlignment="Center">
+                <Run Text="Entries: " Foreground="{StaticResource TextSecondary}"/>
+                <Run Text="{Binding LogEntries.Count, Mode=OneWay}" Foreground="{StaticResource TextPrimary}"/>
+            </TextBlock>
+        </Grid>
+        
+        <!-- Log List -->
+        <Border Grid.Row="1" 
+                Style="{StaticResource CardBorder}"
+                Padding="0">
+            <ListBox ItemsSource="{Binding LogEntries}" 
+                     Background="Transparent"
+                     BorderThickness="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     VirtualizingPanel.IsVirtualizing="True"
+                     VirtualizingPanel.ScrollUnit="Pixel"
+                     x:Name="LogListBox">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="12,8"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="BorderThickness" Value="0"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border Padding="{TemplateBinding Padding}"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{DynamicResource OutlineVariant}"
+                                            BorderThickness="0,0,0,1">
+                                        <ContentPresenter/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type services:LogEntry}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="70"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            
+                            <!-- Timestamp -->
+                            <TextBlock Grid.Column="0" 
+                                       Text="{Binding Timestamp, StringFormat='{}{0:HH:mm:ss}'}"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       FontFamily="Consolas"
+                                       FontSize="11"/>
+                            
+                            <!-- Category Badge -->
+                            <Border Grid.Column="1" 
+                                    Padding="6,2" 
+                                    CornerRadius="4"
+                                    Margin="0,0,8,0"
+                                    VerticalAlignment="Center">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{StaticResource LogInfo}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Category}" Value="Connection">
+                                                <Setter Property="Background" Value="{StaticResource LogConnection}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Category}" Value="Query">
+                                                <Setter Property="Background" Value="{StaticResource LogQuery}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Category}" Value="Warning">
+                                                <Setter Property="Background" Value="{StaticResource LogWarning}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Category}" Value="Error">
+                                                <Setter Property="Background" Value="{StaticResource LogError}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Category}" Value="Debug">
+                                                <Setter Property="Background" Value="{StaticResource LogDebug}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding Category}" 
+                                           FontSize="10" 
+                                           FontWeight="SemiBold"
+                                           Foreground="#1A1A1A"/>
+                            </Border>
+                            
+                            <!-- Message -->
+                            <TextBlock Grid.Column="2" 
+                                       Text="{Binding Message}"
+                                       Foreground="{StaticResource TextPrimary}"
+                                       FontFamily="Consolas"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+    </Grid>
+</UserControl>

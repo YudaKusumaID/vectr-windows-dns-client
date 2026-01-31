@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.13.35931.197 d17.13
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "vectr-dns-client-app", "vectr-dns-client-app.csproj", "{6AF177D8-3B1A-4984-8368-88F8AC1FA3EC}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{6AF177D8-3B1A-4984-8368-88F8AC1FA3EC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6AF177D8-3B1A-4984-8368-88F8AC1FA3EC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6AF177D8-3B1A-4984-8368-88F8AC1FA3EC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6AF177D8-3B1A-4984-8368-88F8AC1FA3EC}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {347BCB3D-D744-46CE-ADB6-C4723083DEBF}
+	EndGlobalSection
+EndGlobal

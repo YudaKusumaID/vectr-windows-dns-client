@@ -1,0 +1,88 @@
+<Window x:Class="Vectr.Views.EditDomainsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit Domains" 
+        Height="450" Width="450"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent">
+    
+    <Window.Resources>
+        <!-- DialogCloseButton now in Theme.xaml -->
+    </Window.Resources>
+    
+    <Border Background="{DynamicResource Surface}" 
+            BorderBrush="{DynamicResource Outline}" 
+            BorderThickness="1" 
+            CornerRadius="12">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            
+            <!-- Custom Title Bar -->
+            <Border Grid.Row="0" 
+                    Background="{DynamicResource SurfaceContainerLowest}" 
+                    CornerRadius="12,12,0,0"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid>
+                    <TextBlock Text="Edit Domains" 
+                               Foreground="{DynamicResource OnSurface}"
+                               FontWeight="SemiBold"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               Margin="16,0,0,0"/>
+                    <Button Content="✕" 
+                            Style="{StaticResource DialogCloseButton}"
+                            HorizontalAlignment="Right"
+                            Margin="0,0,4,0"
+                            Click="Close_Click"/>
+                </Grid>
+            </Border>
+            
+            <!-- Content -->
+            <Grid Grid.Row="1" Margin="20,16,20,20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                
+                <TextBlock Grid.Row="0" 
+                           Text="Edit Domains (one per line):" 
+                           Foreground="{DynamicResource OnSurfaceVariant}" 
+                           Margin="0,0,0,8"/>
+                
+                <TextBox x:Name="DomainsText" 
+                         Grid.Row="1"
+                         AcceptsReturn="True" 
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         Background="{DynamicResource SurfaceContainerHigh}"
+                         Foreground="{DynamicResource OnSurface}"
+                         BorderBrush="{DynamicResource Outline}"
+                         Padding="12"
+                         FontFamily="Consolas"/>
+                
+                <StackPanel Grid.Row="2" 
+                            Orientation="Horizontal" 
+                            HorizontalAlignment="Right" 
+                            Margin="0,16,0,0">
+                    <Button Content="Cancel" 
+                            Style="{DynamicResource OutlinedButton}"
+                            Click="Cancel_Click"
+                            Padding="20,10" 
+                            Margin="0,0,8,0"/>
+                    <Button Content="Save" 
+                            Style="{DynamicResource FilledButton}"
+                            Click="Save_Click"
+                            Padding="24,10"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
+

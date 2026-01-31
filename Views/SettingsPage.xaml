@@ -1,0 +1,72 @@
+<UserControl x:Class="Vectr.Views.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignHeight="400" d:DesignWidth="450">
+    
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+            
+            <!-- Notifications -->
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel>
+                    <TextBlock Text="Notifications" 
+                               FontWeight="SemiBold" 
+                               Foreground="{DynamicResource OnSurface}" 
+                               Margin="0,0,0,12"/>
+                    
+                    <CheckBox Style="{StaticResource ModernCheckBox}" 
+                              IsChecked="{Binding ShowNotifications}" 
+                              Margin="0,0,0,8">
+                        <TextBlock Text="Show toast notifications" Foreground="{DynamicResource OnSurface}"/>
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+            
+            <!-- Startup -->
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel>
+                    <TextBlock Text="Startup" 
+                               FontWeight="SemiBold" 
+                               Foreground="{DynamicResource OnSurface}" 
+                               Margin="0,0,0,12"/>
+                    
+                    <CheckBox Style="{StaticResource ModernCheckBox}" 
+                              IsChecked="{Binding StartWithWindows}" 
+                              Margin="0,0,0,8">
+                        <TextBlock Text="Run automatically on Windows startup" Foreground="{DynamicResource OnSurface}"/>
+                    </CheckBox>
+                    
+                    <CheckBox Style="{StaticResource ModernCheckBox}" 
+                              IsChecked="{Binding MinimizeOnStartup}">
+                        <TextBlock Text="Start minimized to system tray" Foreground="{DynamicResource OnSurface}"/>
+                    </CheckBox>
+                </StackPanel>
+            </Border>
+            
+            <!-- About -->
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel>
+                    <TextBlock Text="About" 
+                               FontWeight="SemiBold" 
+                               Foreground="{DynamicResource OnSurface}" 
+                               Margin="0,0,0,8"/>
+                    
+                    <TextBlock Text="Vectr DNS Client v1.0.0" 
+                               Foreground="{DynamicResource OnSurface}" 
+                               FontSize="14"/>
+                    <TextBlock Text="DNS over QUIC (DoQ) for Windows" 
+                               Foreground="{DynamicResource OnSurfaceVariant}" 
+                               FontSize="12" Margin="0,4,0,0"/>
+                    <TextBlock Text="© 2026 Vectr Project - MIT License" 
+                               Foreground="{DynamicResource OnSurfaceVariant}" 
+                               FontSize="11" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+            
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
+
